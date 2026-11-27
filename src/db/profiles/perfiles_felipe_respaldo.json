@@ -1,0 +1,21 @@
+{
+    "Felipe": {
+        "restrictivos": {
+            "Romance": {
+                "descripcion": "Que sea una historia génerica",
+                "nivel": "2.5",
+                "severidad": "grave",
+                "corrupcion_directa": [
+                    "Anime"
+                ],
+                "excepcion": null
+            }
+        },
+        "afinidad": {
+            "Drama": {
+                "descripcion": "Que sea una historia bien desarrollada con buenos fundamentos",
+                "importancia_base": 9.0
+            }
+        }
+    }
+}

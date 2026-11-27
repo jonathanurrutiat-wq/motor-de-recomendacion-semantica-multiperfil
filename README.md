@@ -50,7 +50,7 @@ La arquitectura es genérica: el modelo no está rígidamente programado para un
     * `reviews.db` (base SQLite del scraper, con tablas `films` y `reviews`): exporta, de las películas con al menos 20 reseñas, hasta 200 reseñas de al menos 100 caracteres por película, priorizando las con más likes. Los tres valores son constantes al inicio de `filter.py`. La base pesa más de 100 MB y no está en el repositorio: se descarga aparte y se deja en `src/db/raw/reviews.db`.
 
 * **3) Generar embeddings de un perfil.**
-    Pide el nombre de un perfil ya creado y genera los vectores semánticos de sus filtros y afinidades (`procesing_profiles.py`), persistiéndolos en la colección `perfiles` de ChromaDB. Cada filtro y afinidad se vectoriza solo con su nombre y descripción; cada excepción tiene su propio vector. Reemplaza por completo los embeddings anteriores de ese perfil y ofrece eliminar los de perfiles que ya no existen.
+    Pide el nombre de un perfil ya creado y genera los vectores semánticos de sus filtros y afinidades (`procesing_profiles.py`), persistiéndolos en la colección `perfiles` de ChromaDB. Cada filtro y afinidad se vectoriza solo con su nombre y descripción; cada excepción tiene su propio vector. Reemplaza por completo los embeddings anteriores de ese perfil y ofrece eliminar los de perfiles que ya no existen. Solo vectoriza los textos del perfil (unas decenas, cortos), así que tarda mucho menos que las opciones 2 a 4, que vectorizan las reseñas (horas en CPU). Hay que ejecutarla una vez por perfil y repetirla cada vez que se edite el perfil: la opción 7 compara el texto actual de cada criterio con su embedding guardado y, si no coinciden, omite ese criterio y avisa.
 
 * **4) Generar embeddings de los lotes de reseñas pendientes.**
     Toma todos los `.csv` filtrados de `db/filtered/result/` que todavía no están en ChromaDB, chunkea el texto de cada reseña y genera sus embeddings (`procesing_reviews.py`), guardándolos en la colección `resenias`. Cada chunk se identifica como `pelicula::lote::review_N::chunk_M`, así que reseñas de lotes distintos no se pisan. De cada fuente (ej. `reviews.db`) solo se usa el filtrado más reciente, que trae todas sus reseñas: los chunks que ya estaban vectorizados en el lote anterior se reutilizan, solo se codifican los nuevos, y el lote anterior se elimina de la colección (`embeddings_previos.py`). Chroma no libera el espacio de lo eliminado: para achicar la base, cerrar el programa y correr `python src/compactar_chroma.py`.
@@ -74,6 +74,8 @@ La arquitectura es genérica: el modelo no está rígidamente programado para un
     * Etapa 2: calcula la nota global con la forma de la regla global, siguiendo la cadena **afinidad ← filtro ← excepción**: nota base con un peso por afinidad, menos un descuento por cada filtro que supera su umbral cuando su excepción no aplica. Pesos, umbrales y descuentos se aprenden de la Verdad Base.
 
     Informa el desempeño con validación cruzada (películas que el modelo no vio al entrenar): ρ de Spearman (qué tan parecido es el orden de las películas al de Gemini, la métrica principal), NDCG@10, precisión@10 y el error de la nota (MAE). Muestra las reglas aprendidas y guarda el modelo en `src/loss/perfil_<nombre>/modelo_reglas_<modelo>.joblib`. Con e5 ordena bastante mejor que la regresión lineal que usaban las versiones anteriores (ρ 0,67 contra 0,55), que la opción 9 sigue calculando como comparación.
+
+    Si el embedding guardado de un criterio no coincide con el perfil (se editó `perfiles.json` después de la opción 3), la opción 7 omite ese criterio y avisa con un mensaje que pide volver a ejecutar la opción 3 (le pasó a los cinco filtros de Ignacio el 27-11-2026). Los resultados de una corrida con avisos no son comparables con los de una sin ellos: antes de leer las métricas, conviene comprobar que aparezcan los 10 criterios en "Rasgos de similitud con las reseñas".
 
 * **8) Recomendar películas según el perfil.**
     Pide el perfil y carga el modelo que la opción 7 guardó para él (con el perfil, el pooling, las frases de reseña y los umbrales con que se entrenó) para estimar una nota a todas las películas con reseña procesada (tanto a las que ya evaluó Gemini, para comparar, como a las nuevas que todavía no tienen nota). Muestra todo en un único ranking ordenado de mayor a menor nota estimada. Si el modelo guardado se entrenó con otro perfil, lo rechaza y avisa.
@@ -147,7 +149,7 @@ La arquitectura es genérica: el modelo no está rígidamente programado para un
         * <code><b><span style="color: #23c523d4;">perfil_&lt;nombre&gt;/</span></b></code>: Una carpeta por perfil (`perfil_ignacio_araya/`, `perfil_matias_fuentes/`, `perfil_valentina_soto/` y `perfil_camila_rojas/`), con el nombre del perfil sin tildes, en minúsculas y con `_` (`rutas_perfil()` en `config.py`). Guarda su Verdad Base y su modelo, y las opciones 5 a 8 solo leen y escriben ahí:
             * `dataset_maestro.csv`: (opcional) archivo de ground-truth evaluado a mano, insumo de `ingest_maestro.py`. Hoy solo lo tiene Ignacio.
             * `evaluaciones_adicionales.csv`: evaluaciones de Gemini que se suman a la Verdad Base.
-            * `pendientes_evaluar.csv` e `instrucciones_evaluacion.md`: plantilla e instrucciones para evaluar con Gemini las películas pendientes (opción 6).
+            * `pendientes_evaluar.csv` e `instrucciones_evaluacion.md`: plantilla e instrucciones para evaluar con Gemini las películas pendientes (opción 6). La opción 5 mueve las filas evaluadas a `evaluaciones_adicionales.csv` y deja la plantilla solo con el encabezado.
             * `pendientes_resenias.csv`: películas evaluadas sin reseñas procesadas, una lista por perfil.
             * `matriz_perdida.csv`: <i>(generado)</i> salida normalizada de `ingest_maestro.py`, usada como Verdad Base para comparar contra las predicciones del modelo.
             * `modelo_reglas_<modelo>.joblib`: <i>(generado)</i> modelo guardado por la opción 7.
@@ -181,7 +183,7 @@ La arquitectura es genérica: el modelo no está rígidamente programado para un
 
 ## **Cambios pendientes**
 
-<small>*Nota: salen del informe (`docs/informe/informe.pdf`, versión 1.4 del 26-09-2026; secciones 5.2, 6 y 7). El estado de cada punto se contrastó con el changelog hasta la versión 1.4.6; el punto 2 se actualizó con las corridas de los cuatro perfiles del 24-10-2026 y con las 60 películas nuevas del 11-11-2026 (resultados de Matías, Valentina y Camila del 12-11-2026) y con Ignacio entrenado con las mismas 190 películas que los otros tres (17-11-2026).*</small>
+<small>*Nota: salen del informe (`docs/informe/informe.pdf`, versión 1.4 del 26-09-2026; secciones 5.2, 6 y 7). El estado de cada punto se contrastó con el changelog hasta la versión 1.4.8; el punto 2 se actualizó con las corridas de los cuatro perfiles del 24-10-2026 y con las 60 películas nuevas del 11-11-2026 (resultados de Matías, Valentina y Camila del 12-11-2026) y con Ignacio entrenado con las mismas 190 películas que los otros tres (17-11-2026) y con las 442 películas nuevas de los cuatro perfiles (27-11-2026).*</small>
 
 ### Pasos propuestos
 
@@ -263,13 +265,33 @@ La arquitectura es genérica: el modelo no está rígidamente programado para un
     * Reglas aprendidas (etapa 2): nota base = 3,08 + 0,08·*Resistencia Femenina* + 0,10·*Contemplación Inmersiva* + 0,18·*Ternura y Empatía Radical* + 0,17·*Humanismo Social* + 0,23·*Vanguardia y Simbolismo*. Los cinco filtros están activos y descuentan hasta 1,15 (*Camaradería Masculina Rancia*, sobre 3,8), 1,43 (*Insoportabilidad Prolongada*, sobre 5,1), 0,65 (*Control Emocional Artificial*, sobre 7,1), 1,17 (*Personajes Diorama*, sobre 8,8) y 1,20 (*Caos Asfixiante*, sobre 8,5).
     * Sigue pendiente que los cuatro perfiles se evalúen con las mismas instrucciones y en una misma sesión de Gemini (ver "Qué rehacer"): cada perfil tiene sus propias instrucciones y sesiones, así que la comparación entre perfiles no es del todo pareja.
 
-3. **Evaluar las 58 candidatas y completar reseñas** — *parcialmente hecho: evaluadas solo para Ignacio (24-10-2026); el resto, pendiente.*
+    **Actualización (27-11-2026): 442 películas nuevas, 632 por perfil.** Se evaluaron con Gemini las 442 películas con reseñas procesadas que todavía no estaban en la Verdad Base (las que lista la opción 6; incluyen las 58 candidatas del paso 3) en 22 tandas de 20 o 21 por perfil, con las mismas películas y el mismo orden en los cuatro (ver 1.4.7 y 1.4.8). Cada perfil quedó con 632 películas (190 + 442; 631 con reseñas, falta *Nickel Boys*) y se volvió a entrenar con el mismo método (e5-base, modelo de reglas, pooling media, 10 repeticiones de validación cruzada), (en las cuatro corridas aparecen los 10 criterios del perfil, sin avisos de criterios omitidos):
+
+    | Perfil | Películas en la Verdad Base | ρ | NDCG@10 | Precisión@10 | MAE | R² | Nota global (media ± desv.) | ρ con 190 (antes) |
+    |---|---|---|---|---|---|---|---|---|
+    | **Ignacio Araya** | 632 (190 + 442) | **0,912** ± 0,002 | 0,958 | 0,210 | 0,908 | 0,813 | 6,19 ± 2,72 | 0,797 |
+    | Camila Rojas | 632 (190 + 442) | **0,890** ± 0,003 | 0,967 | 0,340 | 0,953 | 0,783 | 5,80 ± 2,68 | 0,694 |
+    | Matías Fuentes | 632 (190 + 442) | **0,715** ± 0,005 | 0,933 | 0,300 | 1,095 | 0,559 | 6,31 ± 2,03 | 0,520 |
+    | Valentina Soto | 632 (190 + 442) | **0,703** ± 0,006 | 0,951 | 0,310 | 1,811 | 0,479 | 4,99 ± 3,13 | 0,450 |
+
+    * El ρ subió en los cuatro perfiles (+0,115, +0,196, +0,195 y +0,253 en el orden de la tabla) y el orden entre perfiles es *Ignacio > Camila > Matías > Valentina*, el mismo que con las 190 películas. Pero la mejora no se puede atribuir solo a tener más películas: las 442 se evaluaron en una sesión de Gemini distinta de la de las 190 (un chat por perfil) y abren mucho el rango de notas (media de las 442 contra la de las 190: Ignacio 5,66 contra 7,42; Camila 5,21 contra 7,19; Matías 5,59 contra 7,98; Valentina 3,84 contra 7,68; la desviación pasa de 2,44 a 2,72, de 2,32 a 2,68, de 1,36 a 2,03 y de 1,97 a 3,13). Cambiaron a la vez las películas y la calibración, y con más dispersión el ρ suele subir. Para separar el efecto falta medir el ρ solo sobre las 190 originales con el modelo entrenado con las 632 (pendiente).
+    * Las afinidades principales ya tienen ejemplos altos: películas con 9 o más en la primera afinidad de cada perfil, 98 en Ignacio, 103 en Camila, 36 en Matías (11 con las 190) y 56 en Valentina, todas con nota global de 7,5 o más (mínimos 7,8, 7,5, 7,6 y 8,0), así que el piso de la regla global se cumple en los cuatro. Los filtros con puntaje de 6 o más pasaron, por ejemplo, de 4 / 2 / 3 / 4 / 6 películas en Matías a 52 / 10 / 40 / 37 / 25.
+    * La brecha entre Ignacio y Camila, por un lado, y Matías y Valentina, por otro, se mantiene aunque los cuatro ya tengan ejemplos de sus afinidades principales y de sus filtros. En la etapa 2 con los puntajes reales de Gemini el error es parecido en los cuatro (MAE de la regla contra regresión lineal sobre los puntajes, promedio de las 5 particiones: Ignacio 0,36 contra 0,38, con la regla ganando en las 5; Camila 0,40 contra 0,40, 2 de 5; Matías 0,43 contra 0,44, 4 de 5; Valentina 0,38 contra 0,44, 5 de 5), mientras que el del modelo completo es 0,91, 0,95, 1,10 y 1,81. La limitación sigue en la etapa 1 (predecir los puntajes desde las reseñas) y es mayor en comedia. Una explicación compatible, no demostrada: el humor y la coreografía de acción se reflejan menos en las reseñas que los rasgos de los perfiles de Ignacio y Camila.
+    * El NDCG@10 (0,93 a 0,97) indica que el modelo pone arriba películas con notas altas; la precisión@10 (0,21 a 0,34) es baja y poco informativa porque las notas altas están apiñadas (empates en el tope).
+    * Reglas aprendidas (etapa 2), con la nota base y el descuento máximo de cada filtro (entre paréntesis, el umbral desde el que descuenta):
+        * Ignacio: 2,51 + 0,10·*Resistencia Femenina* + 0,14·*Contemplación Inmersiva* + 0,18·*Ternura y Empatía Radical* + 0,19·*Humanismo Social* + 0,19·*Vanguardia y Simbolismo*. Descuentos: *Camaradería Masculina Rancia* 0,65 (5,3), *Insoportabilidad Prolongada* 1,47 (6,5), *Control Emocional Artificial* 0,78 (6,7), *Personajes Diorama* 0,20 (3,8) y *Caos Asfixiante* 0,76 (7,6).
+        * Camila: 1,80 + 0,17·*Atmósfera y Dread* + 0,20·*Tensión Sostenida* + 0,00·*Horror Psicológico* + 0,30·*Subtexto Social* + 0,17·*Diseño Sonoro y Visual Perturbador*. Descuentos: *Sustos Baratos* 0,75 (4,6), *Violencia Explotadora* 2,29 (5,6; el mayor de los cuatro perfiles), *Gore Gratuito* 0,88 (5,2), *Personajes Tontos por Guion* 0,72 (1,1) y *Explicación Excesiva del Misterio* 0,47 (3,8). *Atmósfera y Dread* sube de 0,03 a 0,17 y *Subtexto Social* baja de 0,45 a 0,30; *Horror Psicológico* sigue sin peso, probablemente por la colinealidad ya vista con *Atmósfera y Dread* y *Tensión Sostenida*.
+        * Matías: 2,12 + 0,04·*Coreografía de Acción Física* + 0,33·*Ritmo Cinético* + 0,18·*Catarsis Heroica* + 0,27·*Mundo Inmersivo y Épico* + 0,18·*Carisma y Química de Reparto*. Descuentos: *Acción Digital Sin Peso* 1,22 (6,3), *Montaje Ilegible* 1,05 (1,0), *Cinismo Autoparódico* 0,53 (0,3), *Villano Sin Amenaza* 0,65 (0,0) y *Exposición Verbosa* 0,85 (0,0). Su afinidad principal sigue casi sin peso (0,04; antes 0,02) aunque ahora tiene 36 películas con 9 o más, y los umbrales de cuatro filtros quedan entre 0,0 y 1,0, es decir, la regla descuenta ante casi cualquier presencia del filtro. No es porque Gemini haya puesto 0 en casi todas las películas (tienen 0 el 34 % en *Villano Sin Amenaza* y el 13 % en *Exposición Verbosa*): el umbral aprendido queda en el mínimo.
+        * Valentina: 0,21 + 0,24·*Ingenio Verbal* + 0,11·*Absurdo Inteligente* + 0,11·*Calidez Cómica* + 0,18·*Sátira Social* + 0,49·*Timing y Química Actoral*. Descuentos: *Humor a Costa de Otros* 0,95 (2,0), *Fórmula Reciclada* 0,67 (1,3), *Sentimentalismo Forzado* 0,27 (5,3), *Improvisación Sin Estructura* 0,44 (1,8) y *Referencias Vacías* 0,10 (2,1). Ahora aparecen sus cinco filtros (con las 190 faltaban dos). *Ingenio Verbal* pasa de 0,35 a 0,24 y *Timing y Química Actoral* domina la nota base.
+    * Sigue pendiente rehacer la Verdad Base con instrucciones centradas en el perfil y en una misma sesión (ver "Qué rehacer"): las 442 se evaluaron con las instrucciones que genera la opción 6, una sesión por perfil, así que la comparación entre perfiles no es del todo pareja.
+
+3. **Evaluar las 58 candidatas y completar reseñas** — *parcialmente hecho: las 58 quedaron evaluadas en los cuatro perfiles (27-11-2026, dentro de las 442 películas nuevas); faltan las reseñas de *Nickel Boys* y rehacer la Verdad Base.*
 
     Evaluar con Gemini las candidatas que aún no tienen nota (opción 6) y descargar las reseñas de las películas evaluadas que no las tenían. Las candidatas son 58: las películas con reseñas procesadas que no están en la Verdad Base (todas con entre 69 y 100 reseñas). En la 1.4.3 se incorporaron las reseñas de 28 de las 29 películas evaluadas que no las tenían (falta *Nickel Boys*). Estado de cada parte:
 
-    * **Evaluar las 58 con Gemini, perfil Ignacio Araya** — *hecho (24-10-2026).* Se evaluaron con las instrucciones que genera la opción 6 y se importaron con la opción 5: su Verdad Base pasó de 130 a 188 películas (187 con reseñas, contra 129 antes) y el ρ bajó de 0,735 a 0,686 ± 0,010. Las 58 se evaluaron en otra sesión de Gemini y con otra escala en los filtros, así que ese ρ no es comparable con la línea base (ver la aclaración en el paso 2); la línea base de 130 películas es el `dataset_maestro.csv` de su carpeta. El 17-11-2026 se las quitó del entrenamiento de Ignacio para compararlo con los otros tres (ver la actualización del paso 2): con las mismas 190 películas su ρ es 0,797 ± 0,004. Las evaluaciones de las 58 ya no están en el proyecto, solo en una copia de respaldo aparte: el `evaluaciones_adicionales.csv` de Ignacio tiene ahora las 60 de la 1.4.4.
+    * **Evaluar las 58 con Gemini, perfil Ignacio Araya** — *hecho (24-10-2026).* Se evaluaron con las instrucciones que genera la opción 6 y se importaron con la opción 5: su Verdad Base pasó de 130 a 188 películas (187 con reseñas, contra 129 antes) y el ρ bajó de 0,735 a 0,686 ± 0,010. Las 58 se evaluaron en otra sesión de Gemini y con otra escala en los filtros, así que ese ρ no es comparable con la línea base (ver la aclaración en el paso 2); la línea base de 130 películas es el `dataset_maestro.csv` de su carpeta. El 17-11-2026 se las quitó del entrenamiento de Ignacio para compararlo con los otros tres (ver la actualización del paso 2): con las mismas 190 películas su ρ es 0,797 ± 0,004. Las evaluaciones de las 58 ya no están en el proyecto, solo en una copia de respaldo aparte: el `evaluaciones_adicionales.csv` de Ignacio tiene ahora las 60 de la 1.4.4. El 27-11-2026 las 58 volvieron a evaluarse, con las demás películas pendientes, en la sesión de las 442 (ver la actualización del 27-11-2026 en el paso 2).
 
-    * **Evaluar las 58 con Gemini, perfiles Matías Fuentes, Valentina Soto y Camila Rojas** — *pendiente (en espera).* Esos tres perfiles se hicieron con 130 películas y no con 188. Sin embargo, no se deben evaluar otra vez hasta recibir las instrucciones del profesor a cargo, para saber si vale la pena. Las 60 películas nuevas de la 1.4.4 son otras y no son estas 58: Matías, Valentina y Camila ya las tienen evaluadas (190 películas cada uno).
+    * **Evaluar las 58 con Gemini, perfiles Matías Fuentes, Valentina Soto y Camila Rojas** — *hecho (27-11-2026, dentro de las 442).* La opción 6 pide todas las películas con reseñas procesadas que no están en la Verdad Base, así que las 442 pendientes de cada perfil incluyen a las 58 candidatas y a las demás películas nuevas. Con ellas los tres perfiles pasaron de 190 a 632 películas (ver la actualización del 27-11-2026 en el paso 2). Las 60 películas nuevas de la 1.4.4 son otras y no son estas 58.
 
     * **Descargar las reseñas de *Nickel Boys*** — *pendiente.* Es la única película de la Verdad Base sin reseñas procesadas, así que solo entrena la etapa 2. Su slug (`nickel-boys`) es el correcto en Letterboxd y está en el `pendientes_resenias.csv` de cada carpeta de perfil. Hay que bajarlas con el scraper a `reviews.db`, correr las opciones 2 y 4 y reemplazar `reviews.zip` en el release en borrador. Conviene hacerlo cuando el contenido de `reviews.db` esté acordado con el compañero que agrega películas, porque las nuevas aparecerían como candidatas.
 
@@ -320,6 +342,46 @@ La arquitectura es genérica: el modelo no está rígidamente programado para un
 
 ## **Changelog (historial de cambios)**
 <small>*Nota: Este changelog está en orden cronológico inverso.*</small>
+
+### [1.4.8] - 27-11-2026
+> Verdad Base de 632 películas en los cuatro perfiles: se evaluaron las 442 pendientes de Matías, Valentina y Camila y se reentrenaron los cuatro modelos.
+
+* Cambios
+
+    * Evaluación: las 442 películas pendientes de Matías Fuentes, Valentina Soto y Camila Rojas se evaluaron con Gemini igual que las de Ignacio (1.4.7): 22 tandas de 20 o 21 películas, con las mismas películas y el mismo orden en los cuatro perfiles, un chat nuevo por perfil con las instrucciones de su carpeta y el nivel de pensamiento «Alto». Cada respuesta se validó antes de guardarse (mismos `film_id` y orden que la lista enviada, 17 columnas, puntajes de 0 a 10, excepciones 0 o 1 y la regla global del perfil: si la primera afinidad llega a 9 o más, la nota global es de 7,5 o más) y se comprobó con un hash que lo escrito en `pendientes_evaluar.csv` fuera idéntico a lo que mostró Gemini.
+
+    * Datos: tras la opción 5 con cada perfil, `evaluaciones_adicionales.csv` quedó con 502 filas en Ignacio (60 + 442; las otras 130 salen de su `dataset_maestro.csv`) y con 632 en los otros tres (190 + 442; no tienen `dataset_maestro.csv`). `matriz_perdida.csv` quedó con 632 filas sin repetidos y con los mismos `film_id` en los cuatro (631 con reseñas procesadas; falta *Nickel Boys*). Cada `pendientes_evaluar.csv` quedó solo con el encabezado, porque la opción 5 mueve las filas evaluadas.
+
+    * Modelos: `modelo_reglas_multilingual-e5-base.joblib` reentrenado en los cuatro perfiles (opción 7, 631 películas con reseñas).
+
+    * Embeddings de perfil: la primera corrida de la opción 7 con Ignacio omitió sus cinco filtros, porque sus embeddings guardados no coincidían con el texto actual del perfil. Se resolvió ejecutando la opción 3 y repitiendo la 7; en las corridas finales de los cuatro perfiles aparecen los 10 criterios, sin avisos. La opción 3 solo vectoriza el perfil, así que no tiene el costo de horas de las opciones 2 a 4. Se agregó una nota a las opciones 3 y 7 de la guía.
+
+    * Código y pruebas: sin cambios.
+
+* Resultados (e5, modelo de reglas, validación cruzada de 10 repeticiones, 631 películas con reseñas)
+
+    * Ignacio: ρ de Spearman 0,912 ± 0,002, NDCG@10 0,958, precisión@10 0,210, MAE 0,908 y R² 0,813 (con 190 películas, ρ 0,797).
+
+    * Camila: ρ 0,890 ± 0,003, NDCG@10 0,967, precisión@10 0,340, MAE 0,953 y R² 0,783 (con 190, ρ 0,694).
+
+    * Matías: ρ 0,715 ± 0,005, NDCG@10 0,933, precisión@10 0,300, MAE 1,095 y R² 0,559 (con 190, ρ 0,520).
+
+    * Valentina: ρ 0,703 ± 0,006, NDCG@10 0,951, precisión@10 0,310, MAE 1,811 y R² 0,479 (con 190, ρ 0,450).
+
+    * La mejora de ρ no es del todo comparable con la de las 190 películas: las 442 se evaluaron en otra sesión de Gemini y amplían el rango de notas. La comparación, las reglas aprendidas y su lectura están en el punto 2 de "Cambios pendientes".
+
+### [1.4.7] - 26-11-2026
+> Instrucciones de evaluación para Gemini: la lista de películas lleva título y director para que Gemini reconozca la película correcta.
+
+* Cambios
+
+    * Evaluación de las películas nuevas (Verdad Base de Ignacio Araya): las 442 películas pendientes que genera la opción 6 se evalúan con Gemini en 22 tandas de 20 o 21 películas.
+
+    * Instrucciones: el texto de los criterios (filtros, afinidades, regla global y formato de respuesta) es el mismo que genera la opción 6. Solo cambió la sección «Películas a evaluar»: cada película aparece como `film_id` — título, dirección, y se agregó una línea que pide una fila por película, en el mismo orden y con el mismo `film_id`. El motivo es que los ids son ambiguos (por ejemplo `jack`, `the-boy` o `wonder-woman`, que en los datos es *Wonder Woman 1984*) y así a Gemini le resulta más fácil reconocer la película. Las 190 películas evaluadas antes se evaluaron con la lista solo de ids.
+
+    * Los títulos y directores salen de los CSV filtrados. En `the-life-aquatic-with-steve-zissou`, cuyas reseñas vienen tituladas «Reviews of Moonrise Kingdom (2012)» y sin director, se escribió a mano *The Life Aquatic with Steve Zissou (2004)*, Wes Anderson.
+
+    * El código de la opción 6 (`src/loss/instrucciones.py`) no se modificó: el cambio se hizo solo en el texto de cada tanda.
 
 ### [1.4.6] - 17-11-2026
 > Una carpeta de Verdad Base por perfil: ya no hay que mover archivos para cambiar de perfil.
