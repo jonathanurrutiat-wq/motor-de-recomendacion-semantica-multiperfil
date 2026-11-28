@@ -149,6 +149,7 @@ La arquitectura es genérica: el modelo no está rígidamente programado para un
         * <code><b><span style="color: #23c523d4;">perfil_&lt;nombre&gt;/</span></b></code>: Una carpeta por perfil (`perfil_ignacio_araya/`, `perfil_matias_fuentes/`, `perfil_valentina_soto/` y `perfil_camila_rojas/`), con el nombre del perfil sin tildes, en minúsculas y con `_` (`rutas_perfil()` en `config.py`). Guarda su Verdad Base y su modelo, y las opciones 5 a 8 solo leen y escriben ahí:
             * `dataset_maestro.csv`: (opcional) archivo de ground-truth evaluado a mano, insumo de `ingest_maestro.py`. Hoy solo lo tiene Ignacio.
             * `evaluaciones_adicionales.csv`: evaluaciones de Gemini que se suman a la Verdad Base.
+            * `evaluaciones_adicionales.sin_calibrar.csv`, `calibracion_desplazamiento.json` y `reevaluacion_hydrogen.json`: (solo Matías y Valentina) respaldo con las notas antiguas de las 190 originales, el desplazamiento que se les aplicó primero y el registro de las 189 reevaluadas con Hydrogen (ver 1.4.9); el código no los lee.
             * `pendientes_evaluar.csv` e `instrucciones_evaluacion.md`: plantilla e instrucciones para evaluar con Gemini las películas pendientes (opción 6). La opción 5 mueve las filas evaluadas a `evaluaciones_adicionales.csv` y deja la plantilla solo con el encabezado.
             * `pendientes_resenias.csv`: películas evaluadas sin reseñas procesadas, una lista por perfil.
             * `matriz_perdida.csv`: <i>(generado)</i> salida normalizada de `ingest_maestro.py`, usada como Verdad Base para comparar contra las predicciones del modelo.
@@ -183,7 +184,7 @@ La arquitectura es genérica: el modelo no está rígidamente programado para un
 
 ## **Cambios pendientes**
 
-<small>*Nota: salen del informe (`docs/informe/informe.pdf`, versión 1.4 del 26-09-2026; secciones 5.2, 6 y 7). El estado de cada punto se contrastó con el changelog hasta la versión 1.4.8; el punto 2 se actualizó con las corridas de los cuatro perfiles del 24-10-2026 y con las 60 películas nuevas del 11-11-2026 (resultados de Matías, Valentina y Camila del 12-11-2026) y con Ignacio entrenado con las mismas 190 películas que los otros tres (17-11-2026) y con las 442 películas nuevas de los cuatro perfiles (27-11-2026).*</small>
+<small>*Nota: salen del informe (`docs/informe/informe.pdf`, versión 1.4 del 26-09-2026; secciones 5.2, 6 y 7). El estado de cada punto se contrastó con el changelog hasta la versión 1.4.9; el punto 2 se actualizó con las corridas de los cuatro perfiles del 24-10-2026 y con las 60 películas nuevas del 11-11-2026 (resultados de Matías, Valentina y Camila del 12-11-2026) y con Ignacio entrenado con las mismas 190 películas que los otros tres (17-11-2026) y con las 442 películas nuevas de los cuatro perfiles (27-11-2026) y con la reevaluación de las 190 originales de Matías y Valentina (28-11-2026).*</small>
 
 ### Pasos propuestos
 
@@ -274,7 +275,7 @@ La arquitectura es genérica: el modelo no está rígidamente programado para un
     | Matías Fuentes | 632 (190 + 442) | **0,715** ± 0,005 | 0,933 | 0,300 | 1,095 | 0,559 | 6,31 ± 2,03 | 0,520 |
     | Valentina Soto | 632 (190 + 442) | **0,703** ± 0,006 | 0,951 | 0,310 | 1,811 | 0,479 | 4,99 ± 3,13 | 0,450 |
 
-    * El ρ subió en los cuatro perfiles (+0,115, +0,196, +0,195 y +0,253 en el orden de la tabla) y el orden entre perfiles es *Ignacio > Camila > Matías > Valentina*, el mismo que con las 190 películas. Pero la mejora no se puede atribuir solo a tener más películas: las 442 se evaluaron en una sesión de Gemini distinta de la de las 190 (un chat por perfil) y abren mucho el rango de notas (media de las 442 contra la de las 190: Ignacio 5,66 contra 7,42; Camila 5,21 contra 7,19; Matías 5,59 contra 7,98; Valentina 3,84 contra 7,68; la desviación pasa de 2,44 a 2,72, de 2,32 a 2,68, de 1,36 a 2,03 y de 1,97 a 3,13). Cambiaron a la vez las películas y la calibración, y con más dispersión el ρ suele subir. Para separar el efecto falta medir el ρ solo sobre las 190 originales con el modelo entrenado con las 632 (pendiente).
+    * El ρ subió en los cuatro perfiles (+0,115, +0,196, +0,195 y +0,253 en el orden de la tabla) y el orden entre perfiles es *Ignacio > Camila > Matías > Valentina*, el mismo que con las 190 películas. Pero la mejora no se puede atribuir solo a tener más películas: las 442 se evaluaron en una sesión de Gemini distinta de la de las 190 (un chat por perfil) y abren mucho el rango de notas (media de las 442 contra la de las 190: Ignacio 5,66 contra 7,42; Camila 5,21 contra 7,19; Matías 5,59 contra 7,98; Valentina 3,84 contra 7,68; la desviación pasa de 2,44 a 2,72, de 2,32 a 2,68, de 1,36 a 2,03 y de 1,97 a 3,13). Cambiaron a la vez las películas y la calibración, y con más dispersión el ρ suele subir. Para separar el efecto había que medir el ρ solo sobre las 190 originales con el modelo entrenado con las 632 (medido el 28-11-2026 en Matías y Valentina; ver la actualización siguiente).
     * Las afinidades principales ya tienen ejemplos altos: películas con 9 o más en la primera afinidad de cada perfil, 98 en Ignacio, 103 en Camila, 36 en Matías (11 con las 190) y 56 en Valentina, todas con nota global de 7,5 o más (mínimos 7,8, 7,5, 7,6 y 8,0), así que el piso de la regla global se cumple en los cuatro. Los filtros con puntaje de 6 o más pasaron, por ejemplo, de 4 / 2 / 3 / 4 / 6 películas en Matías a 52 / 10 / 40 / 37 / 25.
     * La brecha entre Ignacio y Camila, por un lado, y Matías y Valentina, por otro, se mantiene aunque los cuatro ya tengan ejemplos de sus afinidades principales y de sus filtros. En la etapa 2 con los puntajes reales de Gemini el error es parecido en los cuatro (MAE de la regla contra regresión lineal sobre los puntajes, promedio de las 5 particiones: Ignacio 0,36 contra 0,38, con la regla ganando en las 5; Camila 0,40 contra 0,40, 2 de 5; Matías 0,43 contra 0,44, 4 de 5; Valentina 0,38 contra 0,44, 5 de 5), mientras que el del modelo completo es 0,91, 0,95, 1,10 y 1,81. La limitación sigue en la etapa 1 (predecir los puntajes desde las reseñas) y es mayor en comedia. Una explicación compatible, no demostrada: el humor y la coreografía de acción se reflejan menos en las reseñas que los rasgos de los perfiles de Ignacio y Camila.
     * El NDCG@10 (0,93 a 0,97) indica que el modelo pone arriba películas con notas altas; la precisión@10 (0,21 a 0,34) es baja y poco informativa porque las notas altas están apiñadas (empates en el tope).
@@ -284,6 +285,25 @@ La arquitectura es genérica: el modelo no está rígidamente programado para un
         * Matías: 2,12 + 0,04·*Coreografía de Acción Física* + 0,33·*Ritmo Cinético* + 0,18·*Catarsis Heroica* + 0,27·*Mundo Inmersivo y Épico* + 0,18·*Carisma y Química de Reparto*. Descuentos: *Acción Digital Sin Peso* 1,22 (6,3), *Montaje Ilegible* 1,05 (1,0), *Cinismo Autoparódico* 0,53 (0,3), *Villano Sin Amenaza* 0,65 (0,0) y *Exposición Verbosa* 0,85 (0,0). Su afinidad principal sigue casi sin peso (0,04; antes 0,02) aunque ahora tiene 36 películas con 9 o más, y los umbrales de cuatro filtros quedan entre 0,0 y 1,0, es decir, la regla descuenta ante casi cualquier presencia del filtro. No es porque Gemini haya puesto 0 en casi todas las películas (tienen 0 el 34 % en *Villano Sin Amenaza* y el 13 % en *Exposición Verbosa*): el umbral aprendido queda en el mínimo.
         * Valentina: 0,21 + 0,24·*Ingenio Verbal* + 0,11·*Absurdo Inteligente* + 0,11·*Calidez Cómica* + 0,18·*Sátira Social* + 0,49·*Timing y Química Actoral*. Descuentos: *Humor a Costa de Otros* 0,95 (2,0), *Fórmula Reciclada* 0,67 (1,3), *Sentimentalismo Forzado* 0,27 (5,3), *Improvisación Sin Estructura* 0,44 (1,8) y *Referencias Vacías* 0,10 (2,1). Ahora aparecen sus cinco filtros (con las 190 faltaban dos). *Ingenio Verbal* pasa de 0,35 a 0,24 y *Timing y Química Actoral* domina la nota base.
     * Sigue pendiente rehacer la Verdad Base con instrucciones centradas en el perfil y en una misma sesión (ver "Qué rehacer"): las 442 se evaluaron con las instrucciones que genera la opción 6, una sesión por perfil, así que la comparación entre perfiles no es del todo pareja.
+
+    **Actualización (28-11-2026): reevaluación de las 190 originales de Matías y Valentina.** Las 190 originales se habían evaluado en una sesión temprana de Gemini, con una escala distinta de la de las 442 (ver la actualización anterior). Se reevaluaron 189 por perfil (las 190 menos *Nickel Boys*, que no tiene reseñas) con Gemini Hydrogen y nivel «Alto», las mismas condiciones de las 442, en 9 tandas de 21 (ver 1.4.9; antes se probó un desplazamiento de medias con 30 películas de ancla, que resultó impreciso). Matías y Valentina se volvieron a entrenar con el mismo método (e5-base, modelo de reglas, pooling media, 10 repeticiones de validación cruzada, 631 películas con reseñas y los 10 criterios del perfil, sin avisos); Ignacio y Camila no cambian:
+
+    | Perfil | Películas en la Verdad Base | ρ | NDCG@10 | Precisión@10 | MAE | R² | Nota global (media ± desv.) | ρ del 27-11-2026 (antes) |
+    |---|---|---|---|---|---|---|---|---|
+    | **Ignacio Araya** | 632 (190 + 442) | **0,912** ± 0,002 | 0,958 | 0,210 | 0,908 | 0,813 | 6,19 ± 2,72 | 0,912 |
+    | Camila Rojas | 632 (190 + 442) | **0,890** ± 0,003 | 0,967 | 0,340 | 0,953 | 0,783 | 5,80 ± 2,68 | 0,890 |
+    | Matías Fuentes | 632 (189 reevaluadas + 443) | **0,836** ± 0,006 | 0,973 | 0,420 | 0,716 | 0,735 | 5,89 ± 1,78 | 0,715 |
+    | Valentina Soto | 632 (189 reevaluadas + 443) | **0,814** ± 0,005 | 0,965 | 0,290 | 1,294 | 0,647 | 4,28 ± 2,71 | 0,703 |
+
+    * La comparación pareja es sobre las 442, cuyas notas son las mismas en las tres versiones. En validación cruzada de 4 repeticiones, fuera de la opción 7: el ρ de Matías es ≈ 0,80 con las notas originales, 0,831 con el desplazamiento y 0,861 con la reevaluación; el de Valentina, ≈ 0,77, 0,808 y 0,836. La mejora real es de unos 0,06 y 0,07, repartida más o menos a mitades entre el desplazamiento y la reevaluación, y el MAE en las 442 baja de 0,825 a 0,716 en Matías y de 1,404 a 1,322 en Valentina (del desplazamiento a la reevaluación). El salto de la tabla (+0,121 y +0,111) es mayor porque también cambiaron las notas de las 189 originales, así que el ρ de una versión no es comparable con el de otra.
+    * Sobre las 189 originales, el modelo entrenado con las notas antiguas (con el desplazamiento) las ordenaba con ρ de 0,53 en Matías y 0,36 en Valentina, muy por debajo de lo que lograba en las 442 (0,83 y 0,81). Contra las notas nuevas, ese mismo modelo llega a 0,70 y 0,67, y el entrenado con las notas nuevas, a 0,78 y 0,71 (siempre con las películas fuera del entrenamiento de su partición). Es compatible con que el problema eran las notas antiguas y no las películas.
+    * El desplazamiento de 30 películas resultó impreciso: al reevaluar las 189 se vio que la nota global de Matías bajaba 1,40 (no 0,79) y que las afinidades de Valentina bajaban 0,82 en promedio, entre 0 y 1,64 según el criterio (no 2,05). Con 4 repeticiones, reemplazar las notas rindió unos 0,03 más de ρ en las 442 que desplazarlas.
+    * Reglas aprendidas (etapa 2), con la nota base y el descuento máximo de cada filtro (entre paréntesis, el umbral desde el que descuenta); entre corchetes, lo que cambió respecto del 27-11-2026:
+        * Matías: 0,91 + 0,16·*Coreografía de Acción Física* + 0,15·*Ritmo Cinético* + 0,17·*Catarsis Heroica* + 0,15·*Mundo Inmersivo y Épico* + 0,28·*Carisma y Química de Reparto*. Descuentos: *Acción Digital Sin Peso* 1,34 (5,2), *Montaje Ilegible* 1,37 (5,2), *Cinismo Autoparódico* 0,44 (4,5) y *Villano Sin Amenaza* 0,54 (2,5); *Exposición Verbosa* no aparece en la regla. [Su afinidad principal sube de 0,04 a 0,16 y los umbrales de los filtros ya no quedan en el mínimo: antes cuatro estaban entre 0,0 y 1,0.]
+        * Valentina: 0,43 + 0,40·*Ingenio Verbal* + 0,18·*Absurdo Inteligente* + 0,18·*Calidez Cómica* + 0,13·*Sátira Social* + 0,15·*Timing y Química Actoral*. Descuentos: *Humor a Costa de Otros* 1,16 (3,8), *Fórmula Reciclada* 0,59 (3,7), *Sentimentalismo Forzado* 0,71 (6,4), *Improvisación Sin Estructura* 0,73 (6,7) y *Referencias Vacías* 0,52 (4,3). [*Ingenio Verbal*, su afinidad principal, pasa de 0,24 a 0,40 y es ahora el mayor peso, mientras que *Timing y Química Actoral* baja de 0,49 a 0,15; los umbrales de los filtros suben.]
+    * Etapa 2 con los puntajes reales de Gemini (MAE de la regla contra regresión lineal sobre los puntajes, promedio de las 5 particiones): Matías 0,25 contra 0,26 (la regla gana en 3 de las 5) y Valentina 0,37 contra 0,38 (5 de 5). El modelo completo tiene 0,72 y 1,29, así que la limitación sigue en la etapa 1.
+    * El orden entre perfiles se mantiene (*Ignacio > Camila > Matías > Valentina*), pero la brecha se achica: Camila contra Matías pasa de 0,175 a 0,054 y Ignacio contra Valentina, de 0,209 a 0,098. Ignacio y Camila no se reevaluaron y conservan la diferencia de escala de sus 190 originales (ver el paso 6).
+    * Sigue pendiente rehacer la Verdad Base con instrucciones centradas en el perfil (ver "Qué rehacer"); las 189 reevaluadas se evaluaron con las instrucciones de la opción 6, igual que las 442.
 
 3. **Evaluar las 58 candidatas y completar reseñas** — *parcialmente hecho: las 58 quedaron evaluadas en los cuatro perfiles (27-11-2026, dentro de las 442 películas nuevas); faltan las reseñas de *Nickel Boys* y rehacer la Verdad Base.*
 
@@ -295,13 +315,18 @@ La arquitectura es genérica: el modelo no está rígidamente programado para un
 
     * **Descargar las reseñas de *Nickel Boys*** — *pendiente.* Es la única película de la Verdad Base sin reseñas procesadas, así que solo entrena la etapa 2. Su slug (`nickel-boys`) es el correcto en Letterboxd y está en el `pendientes_resenias.csv` de cada carpeta de perfil. Hay que bajarlas con el scraper a `reviews.db`, correr las opciones 2 y 4 y reemplazar `reviews.zip` en el release en borrador. Conviene hacerlo cuando el contenido de `reviews.db` esté acordado con el compañero que agrega películas, porque las nuevas aparecerían como candidatas.
 
-    * **Rehacer la Verdad Base con instrucciones centradas en el perfil** — *pendiente.* Ver "Qué rehacer" en el paso 2. También corregiría la diferencia de escala entre las 130 y las 58, al evaluar las 188 en una misma sesión.
+    * **Rehacer la Verdad Base con instrucciones centradas en el perfil** — *pendiente.* Ver "Qué rehacer" en el paso 2. También corregiría la diferencia de escala entre las 130 y las 58, al evaluar las 188 en una misma sesión. El 28-11-2026 se corrigió la diferencia de escala de las 190 originales de Matías y Valentina reevaluándolas con Hydrogen y nivel «Alto» (ver la actualización del 28-11-2026 en el paso 2); falta lo mismo en Ignacio y Camila (paso 6) y reescribir las instrucciones.
 
 
 4. **Experimentos de modelo** — *pendiente, con ganancia más incierta.*
 
-    * Modelos de embeddings más grandes, como `multilingual-e5-large` o `bge-m3` (unas 5 h en Actions).
-    * Entrenar la etapa 2 optimizando el orden en vez del error.
+    * Modelos de embeddings más grandes, como `multilingual-e5-large` o `bge-m3` (unas 5 h en Actions). La ganancia esperada es pequeña: con 129 películas e5-base daba ρ 0,739 contra 0,721 de mpnet y 0,718 de MiniLM, y la diferencia entre modelos se achicó al crecer la Verdad Base (con 101 películas, 0,67, 0,64 y 0,60). Conviene un piloto con menos reseñas por película y `MODELO_EMBEDDINGS`, comparando el ρ contra e5-base con el mismo subconjunto, y regenerar todo solo si gana al menos 0,02.
+    * Entrenar la etapa 2 optimizando el orden en vez del error. Con los puntajes reales de Gemini la etapa 2 ya tiene MAE de 0,25 en Matías y 0,37 en Valentina, contra 0,72 y 1,29 del modelo completo, así que rinde menos que mejorar la etapa 1.
+    * Mejorar la etapa 1 (propuestas, sin probar):
+        * Aprender una proyección de baja dimensión compartida entre criterios y perfiles (PLS o regresión de rango reducido): las mismas 631 películas están evaluadas por los cuatro perfiles y hoy cada criterio aprende solo.
+        * Modelar los filtros (casi siempre 0, con pocos valores altos) y las excepciones (0 o 1) en dos partes, o con una transformación del puntaje, en vez de regresión y recorte.
+        * Resumir los chunks por criterio, con el promedio de los k más parecidos a su descripción o ponderados por similitud, en vez del promedio de todos.
+        * Una segunda pasada de Gemini promediada con la primera, para reducir el ruido de las notas: la nota global nueva coincide con la antigua solo con ρ de 0,72 en Matías y de 0,53 en Valentina.
 
 5. **Una Verdad Base por perfil en el código** — *hecho (17-11-2026, versión 1.4.6).*
 
@@ -315,6 +340,10 @@ La arquitectura es genérica: el modelo no está rígidamente programado para un
     * Para sumar películas a un perfil existente: opción 2 (si hay datos crudos) u 4 para vectorizar el csv filtrado, opción 6, pegar la respuesta de Gemini y opción 5.
     * Si se renombra un perfil, hay que renombrar a mano su carpeta, porque el nombre sale del nombre del perfil.
     * El workflow `analisis.yml` se dispara al cambiar `src/loss/perfil_ignacio_araya/dataset_maestro.csv`, el perfil de ejemplo.
+
+6. **Reevaluar las 190 originales de Ignacio y Camila** — *pendiente.*
+
+    Se evaluaron en la misma sesión temprana de Gemini que las de Matías y Valentina y tienen la misma diferencia de escala con las 442 (nota global media de 7,42 y 7,19 en las 190 contra 5,66 y 5,21 en las 442). En Matías y Valentina, reemplazar las notas de las 189 originales con Hydrogen y nivel «Alto» subió el ρ sobre las 442 en unos 0,06 y 0,07 junto con el desplazamiento previo (ver la actualización del 28-11-2026 en el paso 2 y la 1.4.9); en Ignacio y Camila se espera una mejora de la misma naturaleza, sin medir. Son 189 películas por perfil (las 190 menos *Nickel Boys*), en 9 tandas de 21 y un chat nuevo por perfil, con los mismos pasos de la 1.4.9. Sus modelos actuales (ρ 0,912 y 0,890) quedarían como línea base.
 
 ### Problemas que motivan estos cambios
 
@@ -331,6 +360,8 @@ La arquitectura es genérica: el modelo no está rígidamente programado para un
     * *Camaradería Masculina Rancia*: en el informe tenía una sola película con el filtro alto, así que al sacarla del entrenamiento no quedaba ningún ejemplo.
     * Los errores grandes se concentran en películas cuyo defecto, según el perfil, las reseñas no describen o describen en pocas reseñas (*Manhattan*, *Marty Supreme*, *Amélie*).
 
+* **Las sesiones de Gemini no tienen la misma escala.** La nota global media de las 190 originales contra la de las 442 es 7,42 contra 5,66 en Ignacio, 7,19 contra 5,21 en Camila, 7,98 contra 5,59 en Matías y 7,68 contra 3,84 en Valentina. Con las notas antiguas, el modelo entrenado con las 632 ordenaba las originales de Matías y Valentina con ρ de 0,53 y 0,36 (contra 0,83 y 0,81 en las 442). Reevaluarlas en las mismas condiciones (1.4.9) llevó ese ρ a 0,78 y 0,71 y subió el de las 442 en unos 0,03 más que un desplazamiento de medias, que con 30 películas de ancla resultó impreciso.
+
 * **El ruido de evaluación es del tamaño de las mejoras.** Una sola partición de la validación cruzada varía ±0,05 en ρ, y varias conclusiones tempranas (como la ventaja del percentil 90) se revirtieron al repetir. Toda decisión de modelo debe tomarse con comparaciones pareadas repetidas (10 repeticiones).
 
 * **La etapa 2 tiene óptimos locales parecidos.** Diferencias de redondeo pueden llevar al optimizador a otra solución con casi el mismo error; afecta al ρ en ~0,004.
@@ -342,6 +373,33 @@ La arquitectura es genérica: el modelo no está rígidamente programado para un
 
 ## **Changelog (historial de cambios)**
 <small>*Nota: Este changelog está en orden cronológico inverso.*</small>
+
+### [1.4.9] - 28-11-2026
+> Matías y Valentina: las 190 películas originales se reevaluaron con Gemini Hydrogen y nivel «Alto», las mismas condiciones de las 442 posteriores, y reemplazan a sus notas antiguas.
+
+* Cambios
+
+    * Motivo: las 190 películas originales se evaluaron en una sesión temprana de Gemini y las 442 posteriores con Hydrogen y nivel «Alto» (1.4.8), y las escalas no coincidían. En las 189 originales con reseñas, la nota global media pasó de 7,98 a 6,58 en Matías y de 7,67 a 5,31 en Valentina al reevaluarlas. Ignacio y Camila no se tocaron.
+
+    * Primer intento, un desplazamiento de medias: se reevaluaron 30 películas de ancla y se sumó a las originales la diferencia media (nueva − antigua) en afinidades, filtros y nota global, con recorte a [0, 10] y sin tocar las excepciones. Matías: −0,4333 en afinidades, +0,4733 en filtros y −0,7933 en la nota global; Valentina: −2,05, −0,0933 y −2,3833. Con 30 películas la estimación resultó imprecisa: al reevaluar las 189 se vio que la nota global de Matías bajaba 1,40 (no 0,79) y que las afinidades de Valentina bajaban 0,82 en promedio, entre 0 y 1,64 según el criterio (no 2,05).
+
+    * Reevaluación: 189 películas por perfil (las 190 originales menos *Nickel Boys*, que no tiene reseñas) en 9 tandas de 21, con Hydrogen y nivel «Alto», el mismo formato de la 1.4.7 (`film_id` — título, director) y un chat nuevo por perfil. Cada respuesta se validó como en la 1.4.8 y se comprobó con un hash. Las notas nuevas reemplazan en `evaluaciones_adicionales.csv` a las antiguas y a su desplazamiento (*Nickel Boys* conserva el valor desplazado; no entra al modelo). La nota global nueva coincide con la antigua con ρ de 0,717 en Matías y 0,533 en Valentina; cada película tiene una sola pasada de Gemini, así que no se sabe cuánto de la diferencia es ruido de Gemini.
+
+    * Datos: `matriz_perdida.csv` regenerada con la opción 5 (632 filas en cada perfil). Cada carpeta de perfil tiene `evaluaciones_adicionales.sin_calibrar.csv` (las notas antiguas), `calibracion_desplazamiento.json` (el desplazamiento, vigente solo para *Nickel Boys*) y `reevaluacion_hydrogen.json` (las películas reevaluadas). Para volver a las notas antiguas, copiar `sin_calibrar` sobre `evaluaciones_adicionales.csv` y ejecutar la opción 5.
+
+    * Modelos: `modelo_reglas_multilingual-e5-base.joblib` reentrenado en Matías y Valentina (opción 7). Código y pruebas: sin cambios.
+
+* Resultados (e5, modelo de reglas, validación cruzada de 10 repeticiones, 631 películas con reseñas)
+
+    * Matías: ρ de Spearman 0,836 ± 0,006, NDCG@10 0,973, precisión@10 0,420, MAE 0,716 y R² 0,735 (1.4.8: 0,715, 0,933, 0,300, 1,095 y 0,559).
+
+    * Valentina: ρ 0,814 ± 0,005, NDCG@10 0,965, precisión@10 0,290, MAE 1,294 y R² 0,647 (1.4.8: 0,703, 0,951, 0,310, 1,811 y 0,479).
+
+    * El ρ de una versión no es comparable con el de otra, porque las notas de las 189 originales cambiaron. La comparación pareja es sobre las 442, cuyas notas son las mismas en las tres versiones (validación cruzada de 4 repeticiones, fuera de la opción 7): ρ de Matías ≈ 0,80 sin corregir, 0,831 con el desplazamiento y 0,861 con la reevaluación; ρ de Valentina ≈ 0,77, 0,808 y 0,836. La mejora real es de unos 0,06 en Matías y 0,07 en Valentina, repartida más o menos a mitades entre el desplazamiento y la reevaluación, y el MAE en las 442 baja de 0,825 a 0,716 en Matías y de 1,404 a 1,322 en Valentina (desplazamiento contra reevaluación).
+
+    * Sobre las 189 originales, el modelo con las notas antiguas (con el desplazamiento) las ordenaba con ρ de 0,53 en Matías y 0,36 en Valentina; con las notas nuevas, contra ellas mismas, 0,78 y 0,71. La tabla, las reglas aprendidas y su lectura están en la actualización del 28-11-2026 del punto 2 de «Cambios pendientes».
+
+    * La limitación sigue en la etapa 1: con los puntajes reales de Gemini, la etapa 2 tiene MAE de 0,22 a 0,28 en Matías y de 0,32 a 0,39 en Valentina.
 
 ### [1.4.8] - 27-11-2026
 > Verdad Base de 632 películas en los cuatro perfiles: se evaluaron las 442 pendientes de Matías, Valentina y Camila y se reentrenaron los cuatro modelos.
