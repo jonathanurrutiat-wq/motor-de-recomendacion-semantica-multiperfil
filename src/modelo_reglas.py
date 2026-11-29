@@ -6,7 +6,9 @@ afinidades tenga.
 Etapa 1: predice el puntaje 0-10 de cada filtro y afinidad, y si aplica la
 excepción de cada filtro, a partir del embedding promedio de las reseñas.
 Los criterios con frases_resenia en el perfil pueden usar además (o en vez
-del embedding) rasgos de cuántas reseñas se parecen a esas frases.
+del embedding) rasgos de cuántas reseñas se parecen a esas frases. Si se
+entrega el TF-IDF del texto de las reseñas (src/lexico.py), cada criterio suma
+una segunda predicción léxica y se promedian las dos.
 
 Etapa 2: calcula la nota global con una regla simple cuyos pesos y umbrales
 se aprenden de la Verdad Base:
@@ -24,6 +26,8 @@ from sklearn.linear_model import RidgeCV
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import FunctionTransformer, StandardScaler
 
+from src.config import PESO_LEXICO
+from src.lexico import ajustar_ridge_lexico
 from src.metricas import K_RANKING, metricas, metricas_linea_base
 from src.normalizacion import nombre_columna_excepcion, nombre_columna_gt
 
@@ -186,20 +190,29 @@ def subconjunto_rasgos(rasgos: dict | None, indices) -> dict | None:
     return None if rasgos is None else {columna: matriz[indices] for columna, matriz in rasgos.items()}
 
 
+def subconjunto_lexico(lexico, indices):
+    # Subconjunto de películas de la matriz TF-IDF (puede ser None).
+    return None if lexico is None else lexico[indices]
+
+
 class ModeloDosEtapas:
     """Etapa 1 (embedding -> puntaje de cada criterio) + etapa 2 (ReglaGlobal)."""
 
-    def __init__(self, afinidades, filtros, corrupciones, modo_frases: str = "concatenar"):
-        # modo_frases: ver MODOS_FRASES.
+    def __init__(self, afinidades, filtros, corrupciones, modo_frases: str = "concatenar",
+                 peso_lexico: float = PESO_LEXICO):
+        # modo_frases: ver MODOS_FRASES. peso_lexico: peso de la predicción léxica en
+        # el promedio con la del embedding (solo si se entrena con la matriz TF-IDF).
         if modo_frases not in MODOS_FRASES:
             raise ValueError(f"modo_frases debe ser uno de {MODOS_FRASES}")
-        self.modo_frases = modo_frases
+        if not 0.0 <= peso_lexico <= 1.0:
+            raise ValueError("peso_lexico debe estar entre 0 y 1")
+        self.modo_frases, self.peso_lexico = modo_frases, peso_lexico
         self.afinidades, self.filtros = afinidades, filtros
         self.regla = ReglaGlobal(afinidades, filtros, corrupciones)
         self.columnas = ([nombre_columna_gt("afinidad", n) for n in afinidades]
                          + [nombre_columna_gt("restrictivos", n) for n in filtros]
                          + [nombre_columna_excepcion(n) for n in filtros])
-        self.predictores, self.constantes = {}, {}
+        self.predictores, self.constantes, self.predictores_lexicos = {}, {}, {}
 
     def _entrada(self, columna, embeddings, rasgos):
         if not rasgos or columna not in rasgos:
@@ -208,14 +221,18 @@ class ModeloDosEtapas:
             return rasgos[columna]
         return np.hstack([embeddings, rasgos[columna]])
 
-    def fit(self, embeddings, puntajes, puntajes_etapa_2, y_etapa_2, rasgos=None):
+    def fit(self, embeddings, puntajes, puntajes_etapa_2, y_etapa_2, rasgos=None, lexico=None):
         # Etapa 1 con las películas que tienen embedding; etapa 2 con todas las
         # que tienen puntajes completos en la Verdad Base (no necesita reseñas).
-        self.fit_etapa_1(embeddings, puntajes, rasgos)
+        self.fit_etapa_1(embeddings, puntajes, rasgos, lexico)
         self.regla.fit(*matrices_puntajes(puntajes_etapa_2, self.afinidades, self.filtros), y_etapa_2)
         return self
 
-    def fit_etapa_1(self, embeddings, puntajes, rasgos=None):
+    def fit_etapa_1(self, embeddings, puntajes, rasgos=None, lexico=None):
+        # lexico: TF-IDF del texto de las reseñas, una fila por película como embeddings
+        # (matriz dispersa o densa). Con lexico y peso_lexico > 0, cada criterio con
+        # predictor de embedding suma uno léxico.
+        con_lexico = {}
         for columna in self.columnas:
             if columna not in puntajes:
                 self.constantes[columna] = 0.0
@@ -232,37 +249,64 @@ class ModeloDosEtapas:
                     pasos.append(FunctionTransformer(escalar_columnas, kw_args={"pesos": pesos}))
                 self.predictores[columna] = make_pipeline(*pasos, RidgeCV(alphas=ALFAS_ETAPA_1)).fit(
                     entrada[con_dato], valores[con_dato])
+                con_lexico[columna] = (con_dato, valores)
             else:
                 self.constantes[columna] = float(np.nanmean(valores)) if con_dato.any() else 0.0
+        if lexico is not None and self.peso_lexico > 0:
+            self._ajustar_lexico(lexico, con_lexico)
         return self
 
-    def n_parametros_etapa_1(self) -> int:
-        # Un coeficiente por variable de entrada (dimensiones del embedding y
-        # rasgos de frases) más el sesgo, por cada criterio predicho (regularizados con Ridge).
-        return sum(len(p[-1].coef_) + 1 for p in self.predictores.values())
+    def _ajustar_lexico(self, lexico, por_columna):
+        # Los criterios con las mismas películas con dato (casi siempre todos) comparten
+        # una sola descomposición.
+        grupos = {}
+        for columna, (con_dato, valores) in por_columna.items():
+            grupos.setdefault(con_dato.tobytes(), (con_dato, []))[1].append((columna, valores))
+        for con_dato, criterios in grupos.values():
+            objetivos = np.column_stack([valores[con_dato] for _, valores in criterios])
+            for (columna, _), predictor in zip(criterios, ajustar_ridge_lexico(lexico[con_dato], objetivos)):
+                self.predictores_lexicos[columna] = predictor
 
-    def predecir_puntajes(self, embeddings, rasgos=None):
+    def n_parametros_etapa_1(self) -> int:
+        # Un coeficiente por variable de entrada (dimensiones del embedding, rasgos de
+        # frases y términos del TF-IDF) más el sesgo, por cada criterio predicho
+        # (regularizados con Ridge).
+        return (sum(len(p[-1].coef_) + 1 for p in self.predictores.values())
+                + sum(len(p.coef_) + 1 for p in getattr(self, "predictores_lexicos", {}).values()))
+
+    def predecir_puntajes(self, embeddings, rasgos=None, lexico=None):
+        # Los modelos guardados antes del predictor léxico no tienen predictores_lexicos.
+        lexicos = getattr(self, "predictores_lexicos", {})
+        if lexicos and lexico is None:
+            raise ValueError("El modelo usa el predictor léxico: falta la matriz TF-IDF de las reseñas.")
         puntajes = {}
         for columna in self.columnas:
+            limite = 1.0 if columna.startswith("gt_excepcion_") else 10.0
             if columna in self.predictores:
-                valores = self.predictores[columna].predict(self._entrada(columna, embeddings, rasgos))
+                valores = np.clip(self.predictores[columna].predict(self._entrada(columna, embeddings, rasgos)), 0.0, limite)
+                if columna in lexicos:
+                    lexica = np.clip(lexicos[columna].predict(lexico), 0.0, limite)
+                    valores = (1 - self.peso_lexico) * valores + self.peso_lexico * lexica
             else:
                 valores = np.full(len(embeddings), self.constantes[columna])
-            limite = 1.0 if columna.startswith("gt_excepcion_") else 10.0
             puntajes[columna] = np.clip(valores, 0.0, limite)
         return pd.DataFrame(puntajes)
 
-    def predict(self, embeddings, rasgos=None):
-        return self.regla.predict(*matrices_puntajes(self.predecir_puntajes(embeddings, rasgos), self.afinidades, self.filtros))
+    def predict(self, embeddings, rasgos=None, lexico=None):
+        return self.regla.predict(*matrices_puntajes(self.predecir_puntajes(embeddings, rasgos, lexico),
+                                                     self.afinidades, self.filtros))
 
 
 def evaluar(perfil: dict, df_gt, film_ids, embeddings, n_particiones: int, semillas=SEMILLAS_EVALUACION,
-            rasgos: dict | None = None, modo_frases: str = MODO_FRASES_POR_DEFECTO) -> dict:
+            rasgos: dict | None = None, modo_frases: str = MODO_FRASES_POR_DEFECTO,
+            lexico=None, peso_lexico: float = PESO_LEXICO) -> dict:
     # Validación cruzada del modelo en dos etapas y de la etapa 2 por separado,
     # y modelo final entrenado con todos los datos. film_ids y embeddings son las
     # películas con reseñas y nota global; df_gt debe tener la columna canon_id.
-    # rasgos: rasgos de frases de reseña alineados con film_ids (opcional). La
-    # validación del modelo completo se repite con cada semilla (particiones
+    # rasgos: rasgos de frases de reseña alineados con film_ids (opcional). lexico:
+    # TF-IDF del texto de las reseñas alineado con film_ids (opcional; su vocabulario
+    # se aprendió sin notas, así que no filtra información de la verdad hacia la
+    # validación). La validación del modelo completo se repite con cada semilla (particiones
     # distintas): sus métricas son el promedio de las repeticiones y pred_cv el
     # promedio de las predicciones de cada película, todas fuera de muestra.
     semillas = tuple(semillas)
@@ -300,7 +344,7 @@ def evaluar(perfil: dict, df_gt, film_ids, embeddings, n_particiones: int, semil
     indice_gt = {canon: i for i, canon in enumerate(df_gt["canon_id"])}
     puntajes = df_gt.iloc[[indice_gt[f] for f in film_ids]].reset_index(drop=True)
     y = puntajes["gt_nota_global"].to_numpy(float)
-    modelo_vacio = ModeloDosEtapas(afinidades, filtros, corrupciones, modo_frases)
+    modelo_vacio = ModeloDosEtapas(afinidades, filtros, corrupciones, modo_frases, peso_lexico)
     k = min(n_particiones, len(y))
     por_semilla, predicciones, predicciones_puntajes = [], [], []
     for repeticion, semilla_actual in enumerate(semillas, 1):
@@ -309,11 +353,12 @@ def evaluar(perfil: dict, df_gt, film_ids, embeddings, n_particiones: int, semil
         for tr, te in KFold(k, shuffle=True, random_state=semilla_actual).split(embeddings):
             prueba = set(np.asarray(film_ids)[te])
             entrenamiento_2 = ~gt_completa["canon_id"].isin(prueba).to_numpy()
-            modelo = ModeloDosEtapas(afinidades, filtros, corrupciones, modo_frases).fit(
+            modelo = ModeloDosEtapas(afinidades, filtros, corrupciones, modo_frases, peso_lexico).fit(
                 embeddings[tr], puntajes.iloc[tr], gt_completa[entrenamiento_2], y2[entrenamiento_2],
-                subconjunto_rasgos(rasgos, tr))
-            pred_completo[te] = modelo.predict(embeddings[te], subconjunto_rasgos(rasgos, te))
-            pred_puntajes.iloc[te] = modelo.predecir_puntajes(embeddings[te], subconjunto_rasgos(rasgos, te)).to_numpy()
+                subconjunto_rasgos(rasgos, tr), subconjunto_lexico(lexico, tr))
+            pred_completo[te] = modelo.predict(embeddings[te], subconjunto_rasgos(rasgos, te), subconjunto_lexico(lexico, te))
+            pred_puntajes.iloc[te] = modelo.predecir_puntajes(
+                embeddings[te], subconjunto_rasgos(rasgos, te), subconjunto_lexico(lexico, te)).to_numpy()
         por_semilla.append(metricas(y, pred_completo))
         predicciones.append(pred_completo)
         predicciones_puntajes.append(pred_puntajes.to_numpy(float))
@@ -336,7 +381,8 @@ def evaluar(perfil: dict, df_gt, film_ids, embeddings, n_particiones: int, semil
                 etapa_1[columna] = metricas(reales[con_dato], pred_puntajes[columna].to_numpy(float)[con_dato])
 
     print("\nEntrenando el modelo de reglas final con todos los datos...")
-    final = ModeloDosEtapas(afinidades, filtros, corrupciones, modo_frases).fit(embeddings, puntajes, gt_completa, y2, rasgos)
+    final = ModeloDosEtapas(afinidades, filtros, corrupciones, modo_frases, peso_lexico).fit(
+        embeddings, puntajes, gt_completa, y2, rasgos, lexico)
     return {
         "modelo": final,
         "pred_cv": pred_completo,

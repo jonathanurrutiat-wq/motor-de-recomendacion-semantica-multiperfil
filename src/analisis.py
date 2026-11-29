@@ -188,7 +188,7 @@ def guardar_analisis(nombre_perfil, resultado, pred_cv, pred_ridge, pred_base, n
 
     reglas, entradas = resultado_reglas["evaluacion"], resultado_reglas["entradas"]
     modelo_reglas = reglas["modelo"]
-    puntajes_reglas = modelo_reglas.predecir_puntajes(entradas["X"], entradas["rasgos"]).add_prefix("pred · ")
+    puntajes_reglas = modelo_reglas.predecir_puntajes(entradas["X"], entradas["rasgos"], entradas["lexico"]).add_prefix("pred · ")
     puntajes_reglas.insert(0, "film_id", entradas["film_ids"])
     peliculas = peliculas.merge(puntajes_reglas, on="film_id", how="left")
 

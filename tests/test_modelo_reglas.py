@@ -108,3 +108,60 @@ def test_pipeline_completo_con_otra_cantidad_de_criterios(n_afinidades, n_filtro
     assert resultado["pred_cv"].shape == (n,)
     assert resultado["modelo"].regla.n_parametros() == 1 + n_afinidades + 2 * n_filtros
     assert resultado["metricas"]["completo"]["spearman"] > 0
+
+
+def datos_con_texto(n=80, semilla=5):
+    # Los puntajes dependen de lo que dice el texto de las reseñas (TF-IDF), no del embedding.
+    from scipy import sparse
+
+    perfil, gt, informativo = perfil_y_verdad_base(n, semilla)
+    ruido = np.random.default_rng(semilla + 1).normal(size=informativo.shape)
+    lexico = sparse.csr_matrix(np.abs(informativo[:, :6]) * 0 + informativo[:, :6] + 5)
+    return perfil, gt, ruido, lexico
+
+
+def modelo_con_texto(peso, lexico_usado="con"):
+    perfil, gt, X, lexico = datos_con_texto()
+    y = gt["gt_nota_global"].to_numpy()
+    modelo = ModeloDosEtapas(["Ternura"], ["Caos"], [], "concatenar", peso).fit(
+        X, gt, gt, y, lexico=lexico if lexico_usado == "con" else None)
+    return modelo, X, lexico
+
+
+def test_el_predictor_lexico_aporta_cuando_el_embedding_no_informa():
+    perfil, gt, X, lexico = datos_con_texto()
+    ids = list(gt["film_id"])
+    sin = evaluar(perfil, gt, ids, X, 5, semillas=(0, 1))["metricas"]["completo"]["spearman"]
+    con = evaluar(perfil, gt, ids, X, 5, semillas=(0, 1), lexico=lexico)["metricas"]["completo"]["spearman"]
+    assert con > sin + 0.3
+
+
+def test_prediccion_lexica_es_el_promedio_ponderado_con_la_del_embedding():
+    mezcla, X, lexico = modelo_con_texto(0.6)
+    solo_embedding, _, _ = modelo_con_texto(0.0)
+    solo_texto, _, _ = modelo_con_texto(1.0)
+    assert not solo_embedding.predictores_lexicos
+    esperado = 0.4 * solo_embedding.predecir_puntajes(X) + 0.6 * solo_texto.predecir_puntajes(X, lexico=lexico)
+    pd.testing.assert_frame_equal(mezcla.predecir_puntajes(X, lexico=lexico), esperado)
+    assert mezcla.n_parametros_etapa_1() > solo_embedding.n_parametros_etapa_1()
+
+
+def test_modelo_con_predictor_lexico_exige_la_matriz():
+    modelo, X, _ = modelo_con_texto(0.6)
+    with pytest.raises(ValueError, match="TF-IDF"):
+        modelo.predict(X)
+
+
+def test_modelo_sin_predictor_lexico_ignora_la_matriz_y_sigue_funcionando_si_es_antiguo():
+    modelo, X, lexico = modelo_con_texto(0.6, lexico_usado="sin")
+    esperado = modelo.predict(X)
+    np.testing.assert_allclose(modelo.predict(X, lexico=lexico), esperado)
+    # Un modelo guardado antes del predictor léxico no tiene el atributo.
+    del modelo.predictores_lexicos
+    np.testing.assert_allclose(modelo.predict(X), esperado)
+    assert modelo.n_parametros_etapa_1() > 0
+
+
+def test_peso_lexico_invalido():
+    with pytest.raises(ValueError):
+        ModeloDosEtapas(["a"], ["f"], [], "concatenar", 1.5)

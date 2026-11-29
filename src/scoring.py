@@ -20,15 +20,18 @@ from sklearn.metrics.pairwise import cosine_similarity
 from src import pooling as resumen_resenias
 from src.config import (
     DIR_CHROMA,
+    PESO_LEXICO,
     POOLING_RESENIAS,
     RASGOS_DESCRIPCION,
     rutas_perfil,
 )
+from src.lexico import ajustar_vectorizador, cargar_textos
 from src.metricas import K_RANKING
 from src.modelo_reglas import (
     MODO_DESCRIPCION_POR_DEFECTO,
     MODO_FRASES_POR_DEFECTO,
     evaluar,
+    subconjunto_lexico,
     subconjunto_rasgos,
 )
 from src.normalizacion import (
@@ -209,11 +212,14 @@ def modo_de_rasgos(perfil: dict) -> str:
     return MODO_FRASES_POR_DEFECTO if hay_frases_de_resenia(perfil) else MODO_DESCRIPCION_POR_DEFECTO
 
 
-def entradas_peliculas(cliente, textos: dict, pooling: str, umbrales=None) -> dict:
+def entradas_peliculas(cliente, textos: dict, pooling: str, umbrales=None, vectorizador=None,
+                       usar_lexico: bool = True) -> dict:
     # Embedding resumido de cada película con reseñas vectorizadas y, si el
     # perfil tiene frases de reseña, sus rasgos de frases. Con umbrales=None se
     # calculan con los chunks actuales (al entrenar); al recomendar se usan los
-    # guardados con el modelo.
+    # guardados con el modelo. Con usar_lexico, además el TF-IDF del texto de las
+    # reseñas de cada película: con vectorizador=None se aprende su vocabulario con
+    # todas las películas (al entrenar) y si no se usa el guardado con el modelo.
     print("Cargando los chunks de reseñas vectorizadas...")
     chunks = resumen_resenias.cargar_chunks(cliente)
     if not chunks:
@@ -225,7 +231,21 @@ def entradas_peliculas(cliente, textos: dict, pooling: str, umbrales=None) -> di
         if umbrales is None:
             umbrales = resumen_resenias.umbrales_frases(chunks, textos)
         rasgos = resumen_resenias.rasgos_frases(chunks, film_ids, textos, umbrales=umbrales)
-    return {"chunks": chunks, "film_ids": film_ids, "X": X, "rasgos": rasgos, "umbrales": umbrales}
+
+    lexico = None
+    if usar_lexico:
+        print("Cargando el texto de las reseñas para el predictor léxico...")
+        por_pelicula = cargar_textos(cliente)
+        documentos = [por_pelicula.get(film_id, "") for film_id in film_ids]
+        if vectorizador is None:
+            try:
+                vectorizador = ajustar_vectorizador(documentos)
+            except ValueError as error:
+                print(f"[!] Aviso: no se pudo armar el vocabulario del predictor léxico ({error}); se entrena sin él.")
+        if vectorizador is not None:
+            lexico = vectorizador.transform(documentos)
+    return {"chunks": chunks, "film_ids": film_ids, "X": X, "rasgos": rasgos, "umbrales": umbrales,
+            "lexico": lexico, "vectorizador": vectorizador if lexico is not None else None}
 
 
 def entrenar_reglas(nombre_perfil: str, perfil: dict) -> dict:
@@ -238,7 +258,7 @@ def entrenar_reglas(nombre_perfil: str, perfil: dict) -> dict:
     print("Conectando con la base de datos vectorial ChromaDB...")
     cliente = chromadb.PersistentClient(path=str(DIR_CHROMA))
     textos = textos_del_perfil(cliente, nombre_perfil, perfil)
-    entradas = entradas_peliculas(cliente, textos, POOLING_RESENIAS)
+    entradas = entradas_peliculas(cliente, textos, POOLING_RESENIAS, usar_lexico=PESO_LEXICO > 0)
 
     df_gt = pd.read_csv(ruta_gt)
     df_gt["canon_id"] = df_gt["film_id"].apply(canonicalizar_film_id)
@@ -254,9 +274,11 @@ def entrenar_reglas(nombre_perfil: str, perfil: dict) -> dict:
     modo_frases = modo_de_rasgos(perfil)
     print(f"Entrenando el modelo de reglas con {len(film_ids)} películas "
           f"({f'con rasgos de similitud en {len(textos)} criterios, modo {modo_frases}' if textos else 'sin rasgos de similitud'}, "
-          f"pooling {POOLING_RESENIAS})...")
+          f"pooling {POOLING_RESENIAS}, "
+          f"{f'predictor léxico con peso {PESO_LEXICO:g}' if entradas['lexico'] is not None else 'sin predictor léxico'})...")
     evaluacion = evaluar(perfil, df_gt, film_ids, entradas["X"][indices], N_PARTICIONES,
-                         rasgos=subconjunto_rasgos(entradas["rasgos"], indices), modo_frases=modo_frases)
+                         rasgos=subconjunto_rasgos(entradas["rasgos"], indices), modo_frases=modo_frases,
+                         lexico=subconjunto_lexico(entradas["lexico"], indices), peso_lexico=PESO_LEXICO)
     return {"perfil": nombre_perfil, "film_ids": film_ids, "textos": textos, "entradas": entradas,
             "evaluacion": evaluacion, "modo_frases": modo_frases}
 
@@ -272,12 +294,14 @@ def main(perfil_elegido: str | None = None):
     evaluacion, textos = resultado["evaluacion"], resultado["textos"]
     modelo = evaluacion["modelo"]
     # Se guarda todo lo necesario para que la opción 8 prepare las películas
-    # igual que al entrenar: pooling, frases y sus umbrales de similitud.
+    # igual que al entrenar: pooling, frases y sus umbrales de similitud, y el
+    # vocabulario del predictor léxico (si se usó).
     ruta_modelo = rutas_perfil(nombre_perfil).modelo
     ruta_modelo.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump({
         "tipo": "reglas", "modelo": modelo, "perfil": nombre_perfil, "pooling": POOLING_RESENIAS,
         "textos": textos, "umbrales": resultado["entradas"]["umbrales"], "sklearn": sklearn.__version__,
+        "vectorizador": resultado["entradas"]["vectorizador"],
     }, ruta_modelo)
 
     cv = evaluacion["metricas"]["completo"]
@@ -296,6 +320,10 @@ def main(perfil_elegido: str | None = None):
         con_frases = [nombre for nombre, datos in criterios if datos.get("frases_resenia")]
         if con_frases:
             print(f"Con frases de reseña además de la descripción: {', '.join(con_frases)}.")
+
+    if modelo.predictores_lexicos:
+        print(f"Predictor léxico (TF-IDF de las reseñas, {len(resultado['entradas']['vectorizador'].vocabulary_)} términos): "
+              f"promedio con peso {modelo.peso_lexico:g} junto al de embeddings en {len(modelo.predictores_lexicos)} criterios.")
 
     print("\n| -- Reglas aprendidas -- |")
     for linea in modelo.regla.describir():

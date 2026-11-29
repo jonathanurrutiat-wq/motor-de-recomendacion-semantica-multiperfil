@@ -18,7 +18,7 @@ jobs:
           python-version: "3.11"
 
       - name: Instalar dependencias de las pruebas
-        run: pip install numpy pandas scipy scikit-learn pytest pyflakes
+        run: pip install numpy pandas scipy scikit-learn chromadb pytest pyflakes
 
       - name: Revisión estática (pyflakes)
         run: python -m pyflakes src tests

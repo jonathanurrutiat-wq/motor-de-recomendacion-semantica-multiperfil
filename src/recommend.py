@@ -49,8 +49,11 @@ def calcular_ranking(nombre_perfil: str) -> pd.DataFrame:
 
     print("Conectando con la base de datos vectorial ChromaDB...")
     cliente = chromadb.PersistentClient(path=str(DIR_CHROMA))
-    # Mismo pooling, frases y umbrales que al entrenar.
-    entradas = entradas_peliculas(cliente, guardado["textos"], guardado["pooling"], guardado["umbrales"])
+    # Mismo pooling, frases, umbrales y vocabulario léxico que al entrenar. Los modelos
+    # guardados antes del predictor léxico no traen vectorizador y siguen sin usarlo.
+    vectorizador = guardado.get("vectorizador")
+    entradas = entradas_peliculas(cliente, guardado["textos"], guardado["pooling"], guardado["umbrales"],
+                                  vectorizador=vectorizador, usar_lexico=vectorizador is not None)
 
     notas_gemini = {}
     if rutas.gt.exists():
@@ -59,7 +62,7 @@ def calcular_ranking(nombre_perfil: str) -> pd.DataFrame:
 
     ranking = pd.DataFrame({
         "film_id": entradas["film_ids"],
-        "nota_modelo": modelo.predict(entradas["X"], entradas["rasgos"]),
+        "nota_modelo": modelo.predict(entradas["X"], entradas["rasgos"], entradas["lexico"]),
         # Para las candidatas no hay nota de Gemini, así que queda como NaN.
         "nota_gemini": [notas_gemini.get(film_id, float('nan')) for film_id in entradas["film_ids"]],
     })

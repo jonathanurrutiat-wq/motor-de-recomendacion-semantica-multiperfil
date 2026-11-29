@@ -86,6 +86,13 @@ POOLING_RESENIAS = os.environ.get("POOLING_RESENIAS", "media").strip().lower()
 if not (POOLING_RESENIAS == "media" or (POOLING_RESENIAS[:1] == "p" and POOLING_RESENIAS[1:].isdigit()
                                          and 0 <= int(POOLING_RESENIAS[1:]) <= 100)):
     raise ValueError(f"POOLING_RESENIAS debe ser 'media' o 'pXX' (percentil 0-100), no '{POOLING_RESENIAS}'.")
+# Peso (0 a 1) del predictor léxico (TF-IDF de las reseñas, src/lexico.py) en la etapa 1,
+# promediado con el predictor de embeddings. Entre 0,5 y 0,7 el resultado fue casi igual
+# en las cuatro Verdades Base; con "0" no se usa y la etapa 1 queda como en las versiones
+# anteriores (más rápido, y no carga el texto de las reseñas).
+PESO_LEXICO = float(os.environ.get("PESO_LEXICO", "0.6"))
+if not 0.0 <= PESO_LEXICO <= 1.0:
+    raise ValueError(f"PESO_LEXICO debe estar entre 0 y 1, no '{PESO_LEXICO}'.")
 # Rasgos de similitud (pooling.rasgos_frases): para cada película, qué fracción de
 # los chunks de sus reseñas se parece mucho a un criterio del perfil y cuánto
 # vale el percentil 90 de esa similitud. Con "1" (por defecto) se calculan para
