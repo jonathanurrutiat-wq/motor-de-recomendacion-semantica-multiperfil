@@ -1,3 +1,4 @@
+import re
 from pathlib import Path
 
 import pandas as pd
@@ -7,6 +8,8 @@ from src.loss.ingest_maestro import filas_evaluadas, leer_csv_editado
 from src.loss.instrucciones import generar_instrucciones
 from src.loss.matrix import generar_matriz_vacia
 from src.normalizacion import canonicalizar_film_id, seleccionar_perfil
+
+ANIO_AL_FINAL = re.compile(r"\(\d{4}\)\s*$")
 
 
 def obtener_peliculas_con_resenias(directorio_filtrados: Path) -> set:
@@ -24,6 +27,28 @@ def obtener_peliculas_con_resenias(directorio_filtrados: Path) -> set:
         peliculas.update(canonicalizar_film_id(fid) for fid in df["film_id"].dropna())
 
     return peliculas
+
+
+def obtener_detalles_peliculas(directorio_filtrados: Path, film_ids) -> list:
+    # Para cada film_id pendiente busca su título y director en los csv filtrados y devuelve
+    # (film_id, título, director) en el mismo orden. Si una película aparece con y sin año en
+    # el título ("Alien (1979)" y "Alien"), se prefiere la versión con año.
+    pendientes = set(film_ids)
+    detalles = {}
+    for archivo in sorted(directorio_filtrados.glob("filtrado_*.csv")):
+        columnas = pd.read_csv(archivo, nrows=0).columns
+        if not {"film_id", "film_title"} <= set(columnas):
+            continue
+        df = pd.read_csv(archivo, usecols=[c for c in ("film_id", "film_title", "director") if c in columnas])
+        df["canon"] = [canonicalizar_film_id(fid) if isinstance(fid, str) else None for fid in df["film_id"]]
+        df = df[df["canon"].isin(pendientes)].drop_duplicates(["canon", "film_title"])
+        for fila in df.to_dict("records"):
+            titulo = fila["film_title"] if isinstance(fila["film_title"], str) else None
+            director = fila.get("director") if isinstance(fila.get("director"), str) else None
+            actual = detalles.get(fila["canon"])
+            if actual is None or (titulo and ANIO_AL_FINAL.search(titulo) and not ANIO_AL_FINAL.search(actual[0] or "")):
+                detalles[fila["canon"]] = (titulo, director)
+    return [(film_id, *detalles.get(film_id, (None, None))) for film_id in film_ids]
 
 
 def obtener_peliculas_evaluadas(gt_path: Path) -> set:
@@ -114,9 +139,8 @@ def main(perfil_elegido=None):
 
     rutas.carpeta.mkdir(parents=True, exist_ok=True)
     plantilla_pendientes.to_csv(rutas.pendientes, index=False, encoding="utf-8")
-    rutas.instrucciones.write_text(
-        generar_instrucciones(nombre_perfil, perfil, sorted(peliculas_pendientes)), encoding="utf-8"
-    )
+    detalles = obtener_detalles_peliculas(dir_filtrados, sorted(peliculas_pendientes))
+    rutas.instrucciones.write_text(generar_instrucciones(nombre_perfil, perfil, detalles), encoding="utf-8")
     print(f"\nPlantilla para evaluación guardada en: {rutas.pendientes}")
     print(f"Instrucciones para evaluar con Gemini guardadas en: {rutas.instrucciones}")
     print("Pega su respuesta en la plantilla (al menos gt_nota_global) y ejecuta el módulo 5 "

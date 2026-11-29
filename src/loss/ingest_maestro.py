@@ -59,6 +59,46 @@ def filas_evaluadas(df: pd.DataFrame) -> pd.Series:
     return a_numerico(df["gt_nota_global"]).notna()
 
 
+def validar_evaluaciones(nuevas: pd.DataFrame, ids_existentes=()) -> list[str]:
+    # Revisa las filas por importar (columnas gt_* ya numéricas) y devuelve avisos en texto.
+    # Solo avisa: no cambia ni descarta nada, porque una fila puede traer solo la nota global.
+    avisos = []
+
+    def listar(ids, maximo=5):
+        ids = [str(i) for i in ids]
+        return ", ".join(ids[:maximo]) + (f" y {len(ids) - maximo} más" if len(ids) > maximo else "")
+
+    columnas_gt = [c for c in nuevas.columns if c.startswith("gt_")]
+    excepciones = [c for c in columnas_gt if c.startswith("gt_excepcion_")]
+    puntajes = [c for c in columnas_gt if c not in excepciones]
+
+    repetidas = nuevas.loc[nuevas["film_id"].duplicated(keep=False), "film_id"].unique()
+    if len(repetidas):
+        avisos.append(f"{len(repetidas)} película(s) repetida(s) en el archivo (se conserva la última fila): "
+                      f"{listar(repetidas)}.")
+
+    fuera_de_rango = nuevas.loc[((nuevas[puntajes] < 0) | (nuevas[puntajes] > 10)).any(axis=1), "film_id"]
+    if len(fuera_de_rango):
+        avisos.append(f"{len(fuera_de_rango)} película(s) con puntajes fuera de 0-10: {listar(fuera_de_rango)}.")
+
+    if excepciones:
+        invalidas = nuevas[excepciones].notna() & ~nuevas[excepciones].isin([0, 1])
+        malas = nuevas.loc[invalidas.any(axis=1), "film_id"]
+        if len(malas):
+            avisos.append(f"{len(malas)} película(s) con una excepción distinta de 0 o 1: {listar(malas)}.")
+
+    incompletas = nuevas.loc[nuevas[columnas_gt].isna().any(axis=1), "film_id"]
+    if len(incompletas):
+        avisos.append(f"{len(incompletas)} película(s) con criterios sin completar (el modelo las usa solo "
+                      f"parcialmente): {listar(incompletas)}.")
+
+    reemplazadas = nuevas.loc[nuevas["film_id"].isin(set(ids_existentes)), "film_id"]
+    if len(reemplazadas):
+        avisos.append(f"{len(reemplazadas)} película(s) ya tenían evaluación y se reemplazan por la nueva: "
+                      f"{listar(reemplazadas)}.")
+    return avisos
+
+
 def importar_pendientes_evaluadas(rutas: RutasPerfil):
     # Mueve las filas ya evaluadas de pendientes_evaluar.csv a
     # evaluaciones_adicionales.csv, que persiste entre ejecuciones.
@@ -79,8 +119,12 @@ def importar_pendientes_evaluadas(rutas: RutasPerfil):
         if columna.startswith("gt_"):
             nuevas[columna] = a_numerico(nuevas[columna])
 
-    if rutas.adicionales.exists():
-        nuevas = pd.concat([pd.read_csv(rutas.adicionales), nuevas], ignore_index=True)
+    previas = pd.read_csv(rutas.adicionales) if rutas.adicionales.exists() else None
+    for aviso in validar_evaluaciones(nuevas, previas["film_id"] if previas is not None else ()):
+        print(f"[!] Aviso: {aviso}")
+
+    if previas is not None:
+        nuevas = pd.concat([previas, nuevas], ignore_index=True)
     nuevas = nuevas.drop_duplicates(subset="film_id", keep="last")
 
     # Primero se guardan las evaluaciones y recién después se quitan de la plantilla.

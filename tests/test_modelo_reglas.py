@@ -79,3 +79,32 @@ def test_evaluar_promedia_repeticiones():
     # Las notas dependen de los embeddings, así que el modelo debe ordenar mejor que el azar.
     assert metricas["completo"]["spearman"] > 0.3
     assert resultado["pred_cv"].shape == (60,)
+
+
+@pytest.mark.parametrize("n_afinidades, n_filtros", [(1, 1), (3, 2), (6, 5)])
+def test_pipeline_completo_con_otra_cantidad_de_criterios(n_afinidades, n_filtros):
+    from src.normalizacion import nombre_columna_excepcion, nombre_columna_gt
+
+    rng = np.random.default_rng(3)
+    n = 90
+    X = rng.normal(size=(n, 12))
+    afinidades = [f"Afinidad {i}" for i in range(n_afinidades)]
+    filtros = [f"Filtro {i}" for i in range(n_filtros)]
+    # El último filtro no define excepción: igual debe tener su columna de excepción.
+    perfil = {"afinidad": {nombre: {"descripcion": "x"} for nombre in afinidades},
+              "restrictivos": {nombre: {"descripcion": "y", **({"excepcion": "z"} if i < n_filtros - 1 else {})}
+                               for i, nombre in enumerate(filtros)}}
+    gt = pd.DataFrame({"film_id": [f"peli-{i}" for i in range(n)]})
+    for i, nombre in enumerate(afinidades):
+        gt[nombre_columna_gt("afinidad", nombre)] = np.clip(5 + 2 * X[:, i % 12], 0, 10)
+    for i, nombre in enumerate(filtros):
+        gt[nombre_columna_gt("restrictivos", nombre)] = np.clip(3 + 3 * X[:, (i + 6) % 12], 0, 10)
+        gt[nombre_columna_excepcion(nombre)] = (X[:, (i + 3) % 12] > 1).astype(float)
+    gt["gt_nota_global"] = 4 + 0.3 * gt[[nombre_columna_gt("afinidad", a) for a in afinidades]].sum(axis=1)
+    gt["canon_id"] = gt["film_id"]
+
+    resultado = evaluar(perfil, gt, list(gt["film_id"]), X, 5, semillas=(0,))
+
+    assert resultado["pred_cv"].shape == (n,)
+    assert resultado["modelo"].regla.n_parametros() == 1 + n_afinidades + 2 * n_filtros
+    assert resultado["metricas"]["completo"]["spearman"] > 0

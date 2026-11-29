@@ -7,6 +7,17 @@ de la Verdad Base y responda en el formato de pendientes_evaluar.csv.
 from src.normalizacion import columnas_evaluacion, nombre_columna_excepcion, nombre_columna_gt
 
 
+def linea_pelicula(pelicula) -> str:
+    # Cada película puede venir como film_id o como (film_id, título, director). Con el
+    # título y el director el evaluador identifica la obra correcta (hay títulos repetidos
+    # entre años y remakes); las que no tengan esos datos se listan solo por film_id.
+    if isinstance(pelicula, str):
+        return f"- {pelicula}"
+    film_id, titulo, director = (list(pelicula) + [None, None])[:3]
+    detalle = ", ".join(dato for dato in (titulo, director) if dato)
+    return f"- {film_id} — {detalle}" if detalle else f"- {film_id}"
+
+
 def generar_instrucciones(nombre_perfil: str, perfil: dict, peliculas: list | None = None) -> str:
     restrictivos = perfil.get("restrictivos", {})
     afinidades = perfil.get("afinidad", {})
@@ -82,7 +93,9 @@ def generar_instrucciones(nombre_perfil: str, perfil: dict, peliculas: list | No
 
     lineas += ["## Películas a evaluar", ""]
     if peliculas:
-        lineas += [f"- {film_id}" for film_id in peliculas]
+        lineas += ["Entrega una fila por película, en el mismo orden de esta lista y con el `film_id` tal cual "
+                   "aparece (antes del guion).", ""]
+        lineas += [linea_pelicula(pelicula) for pelicula in peliculas]
     else:
         lineas.append("[Lista de film_id a evaluar]")
     lineas.append("")

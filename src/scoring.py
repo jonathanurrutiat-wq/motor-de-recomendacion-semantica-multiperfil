@@ -12,6 +12,7 @@ import chromadb
 import joblib
 import numpy as np
 import pandas as pd
+import sklearn
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_squared_error, r2_score
 from sklearn.metrics.pairwise import cosine_similarity
@@ -276,7 +277,7 @@ def main(perfil_elegido: str | None = None):
     ruta_modelo.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump({
         "tipo": "reglas", "modelo": modelo, "perfil": nombre_perfil, "pooling": POOLING_RESENIAS,
-        "textos": textos, "umbrales": resultado["entradas"]["umbrales"],
+        "textos": textos, "umbrales": resultado["entradas"]["umbrales"], "sklearn": sklearn.__version__,
     }, ruta_modelo)
 
     cv = evaluacion["metricas"]["completo"]

@@ -10,10 +10,21 @@ a menor nota estimada.
 import chromadb
 import joblib
 import pandas as pd
+import sklearn
 
 from src.config import DIR_CHROMA, rutas_perfil
 from src.normalizacion import canonicalizar_film_id, seleccionar_perfil
 from src.scoring import entradas_peliculas
+
+
+def aviso_version_sklearn(guardado: dict) -> str | None:
+    # Un modelo guardado con otra versión de scikit-learn puede dar predicciones distintas
+    # o fallar al cargarse. Los modelos anteriores no registraban la versión: no se avisa.
+    entrenado = guardado.get("sklearn")
+    if entrenado and entrenado != sklearn.__version__:
+        return (f"el modelo se entrenó con scikit-learn {entrenado} y ahora hay {sklearn.__version__} instalado. "
+                "Si las predicciones fallan o no cuadran, vuelve a ejecutar el módulo 7.")
+    return None
 
 
 def calcular_ranking(nombre_perfil: str) -> pd.DataFrame:
@@ -32,6 +43,9 @@ def calcular_ranking(nombre_perfil: str) -> pd.DataFrame:
 
     modelo = guardado["modelo"]
     print(f"Usando el modelo de reglas entrenado para el perfil: {guardado['perfil']}")
+    aviso = aviso_version_sklearn(guardado)
+    if aviso:
+        print(f"[!] Aviso: {aviso}")
 
     print("Conectando con la base de datos vectorial ChromaDB...")
     cliente = chromadb.PersistentClient(path=str(DIR_CHROMA))
